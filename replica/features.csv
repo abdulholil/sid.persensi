@@ -1,0 +1,37 @@
+feature,area,priority,original,clone,notes
+Login dengan NIP/ID dan password dengan sesi bertahan,auth,must,yes,yes,Cookie HMAC-SHA256 14 hari
+Ganti password mandiri minimal 6 karakter dengan validasi password lama,auth,must,yes,yes,
+Reset password oleh pengelola dengan flag wajib ganti password saat login,auth,must,yes,yes,
+Banner install PWA (Android install prompt & panduan iOS Add to Home Screen),pwa,must,yes,yes,
+Beranda mobile dengan Shift Hero Card bergradien dinamis & jam server WIB real-time,presensi,must,yes,yes,
+Validasi jendela waktu absen datang dan pulang (termasuk Shift 3 lintas hari),presensi,must,yes,yes,
+Presensi datang menggunakan kamera selfie depan (1:1 HUD + watermark WIB),presensi,must,yes,yes,
+Validasi lokasi GPS otomatis dengan rumus jarak Haversine terhadap radius geofence,presensi,must,yes,yes,
+Tolak presensi di luar radius dengan informasi jarak aktual dalam meter,presensi,must,yes,yes,
+Presensi pulang dengan selfie & GPS serta deteksi otomatis Pulang Cepat (PC),presensi,must,yes,yes,
+Presensi Apel (SIMASTEN) dengan selfie & geotagging GPS,presensi,must,yes,yes,
+Pencegahan absen ganda (idempoten per tanggal + shift + jenis),presensi,must,yes,yes,
+Lihat jadwal shift bulanan dan riwayat presensi pribadi lengkap dengan detail foto/GPS,jadwal,must,yes,yes,
+Pengajuan Izin (I) / Sakit (S) / Cuti (C) / Dinas Luar (DL) dengan upload bukti,pengajuan,must,yes,yes,
+Kunci otomatis tombol absen saat pengajuan untuk shift terkait dikirim,pengajuan,must,yes,yes,
+Persetujuan atau penolakan pengajuan oleh pengelola (ubah status I/S/C/DL atau A),pengajuan,must,yes,yes,
+Pembuatan laporan tugas/patroli saat shift berjalan dengan maks 3 foto & GPS,laporan,must,yes,yes,
+Tinjauan laporan tugas oleh pengelola beserta penandaan Penting & catatan admin,laporan,must,yes,yes,
+Dashboard pengelola dengan KPI cards & grafik (batang bertumpuk donat tren harian),dashboard,must,yes,yes,
+Pengaturan jadwal shift bulanan matriks pegawai x tanggal (termasuk Auto-Rotasi),jadwal,must,yes,yes,
+Rekapitulasi bulanan H/T/PC/I/S/C/DL/A + detail harian & export PDF berkop resmi,rekap,must,yes,yes,
+Manajemen data pegawai/satpam & pengaturan identitas instansi + geofence ("Pakai Lokasi Saya"),admin,must,yes,yes,
+Penandaan otomatis status Alpa (A) atau Lupa Pulang (PC) untuk shift lewat batas,presensi,should,yes,yes,Dievaluasi lazy di server saat akses Beranda/Dashboard/Rekap
+Rekomendasi rekan pengganti (tukar jaga) saat pengajuan izin/sakit,pengajuan,should,yes,yes,
+Export rekapitulasi ke CSV/Excel selain PDF resmi,rekap,should,yes,yes,
+Dukungan multi-pos / sub-lokasi penugasan dengan offset koordinat masing-masing,admin,should,yes,yes,
+Mode kerja fleksibel (Shift 3 Regu maupun Reguler ASN Senin-Jumat),admin,should,yes,yes,
+Audit kesiapan & catatan perlengkapan saat absen datang/pulang,presensi,should,yes,yes,
+QR/hash verifikasi keabsahan pada dokumen rekap PDF resmi,rekap,should,yes,yes,
+Pencarian cepat global di topbar admin (nama pegawai NIP tanggal pos),dashboard,should,yes,yes,
+Kompresi foto otomatis di sisi klien sebelum kirim ke server,presensi,could,yes,yes,Canvas client-image.ts
+Mode offline shell PWA dengan indikator status koneksi,pwa,could,yes,partial,Service worker shell caching aktif; indikator banner offline belum ditambahkan
+Audit log perubahan data & sinkronisasi status,admin,could,yes,partial,Status review & timestamp tercatat di model; tabel audit log terpisah belum dibuat
+Multi-unit kerja / sekolah dalam satu instansi provinsi,admin,could,yes,no,Saat ini 1 instansi dengan multi-pos lokasi
+Integrasi langsung ke database BKD/SIASN Pemprov Banten & Google Drive SMKN 3,integrations,could,yes,skip,memerlukan kredensial resmi BKD & Google Workspace instansi terkait
+Modul Kenaikan Pangkat Pensiun KGB dan E-Kinerja penuh SIMASTEN,hr-core,could,yes,skip,di luar cakupan modul presensi inti
