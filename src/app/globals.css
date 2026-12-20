@@ -1,0 +1,107 @@
+@import "tailwindcss";
+
+:root {
+  --color-bg: #faf8ff;
+  --color-surface: #ffffff;
+  --color-surface-low: #f2f3ff;
+  --color-surface-container: #eaedff;
+  --color-surface-muted: #f8fafc;
+  --color-border: #e2e8f0;
+  --color-border-input: #757684;
+  --color-text: #131b2e;
+  --color-text-muted: #444653;
+  --color-accent: #00288e;
+  --color-accent-container: #1e40af;
+  --color-secondary: #0058be;
+  --color-on-accent: #ffffff;
+
+  --color-danger: #ba1a1a;
+  --color-on-danger: #ffffff;
+  --color-danger-bg: #fee2e2;
+  --color-danger-text: #991b1b;
+
+  --color-success: #047857;
+  --color-on-success: #ffffff;
+  --color-success-bg: #d1fae5;
+  --color-success-text: #065f46;
+
+  --color-warning: #b45309;
+  --color-warning-bg: #fef3c7;
+  --color-warning-text: #92400e;
+
+  --color-early-bg: #ffedd5;
+  --color-early-text: #9a3412;
+
+  --color-izin-bg: #e0e7ff;
+  --color-izin-text: #3730a3;
+
+  --color-sakit-bg: #ede9fe;
+  --color-sakit-text: #5b21b6;
+
+  --color-dl-bg: #cffafe;
+  --color-dl-text: #155e75;
+
+  --color-cuti-bg: #fce7f3;
+  --color-cuti-text: #9d174d;
+}
+
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono-data {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.shift-gradient-1 {
+  background: linear-gradient(135deg, #0284c7 0%, #0369a1 45%, #d97706 100%);
+}
+
+.shift-gradient-2 {
+  background: linear-gradient(135deg, #c2410c 0%, #dc2626 100%);
+}
+
+.shift-gradient-3 {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 45%, #4338ca 100%);
+}
+
+.shift-gradient-R {
+  background: linear-gradient(135deg, #00288e 0%, #1e40af 55%, #0058be 100%);
+}
+
+.shift-gradient-L {
+  background: linear-gradient(135deg, #334155 0%, #475569 100%);
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only-area {
+    box-shadow: none !important;
+    border: none !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}

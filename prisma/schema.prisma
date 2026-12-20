@@ -1,0 +1,170 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model InstitutionSettings {
+  id                   String   @id @default("default")
+  name                 String
+  parentAgency         String   @default("PEMERINTAH PROVINSI BANTEN")
+  departmentName       String   @default("DINAS PENDIDIKAN DAN KEBUDAYAAN")
+  npsnOrCode           String   @default("")
+  address              String   @default("")
+  phone                String   @default("")
+  email                String   @default("")
+  logoUrl              String?
+  headName             String   @default("")
+  headNip              String   @default("")
+  managerName          String   @default("")
+  managerNip           String   @default("")
+  signatureCity        String   @default("Tangerang")
+  centerLat            Float    @default(-6.178306)
+  centerLng            Float    @default(106.631889)
+  radiusMeters         Int      @default(60)
+  lateToleranceMinutes Int      @default(15)
+  requireSelfie        Boolean  @default(true)
+  requireGps           Boolean  @default(true)
+  blockMockGps         Boolean  @default(true)
+  workMode             String   @default("hybrid")
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model LocationPost {
+  id           String     @id @default(cuid())
+  name         String
+  description  String     @default("")
+  lat          Float
+  lng          Float
+  radiusMeters Int        @default(60)
+  isActive     Boolean    @default(true)
+  users        User[]
+  schedules    Schedule[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+model User {
+  id                 String         @id @default(cuid())
+  employeeId         String         @unique
+  name               String
+  passwordHash       String
+  role               String         @default("pegawai")
+  positionTitle      String         @default("Petugas / Pegawai")
+  unitOrRegu         String         @default("Regu A")
+  postId             String?
+  post               LocationPost?  @relation(fields: [postId], references: [id], onDelete: SetNull)
+  phone              String         @default("")
+  isActive           Boolean        @default(true)
+  mustChangePassword Boolean        @default(false)
+  schedules          Schedule[]
+  attendances        Attendance[]
+  leaveRequests      LeaveRequest[] @relation("LeaveAuthor")
+  replacementFor     LeaveRequest[] @relation("LeaveReplacement")
+  reviewedLeaves     LeaveRequest[] @relation("LeaveReviewer")
+  taskReports        TaskReport[]   @relation("ReportAuthor")
+  reviewedReports    TaskReport[]   @relation("ReportReviewer")
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  @@index([role, isActive])
+  @@index([postId])
+}
+
+model Schedule {
+  id        String        @id @default(cuid())
+  date      String
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shiftCode String
+  postId    String?
+  post      LocationPost? @relation(fields: [postId], references: [id], onDelete: SetNull)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@unique([userId, date])
+  @@index([date])
+}
+
+model Attendance {
+  id                 String    @id @default(cuid())
+  date               String
+  userId             String
+  user               User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shiftCode          String
+  attendanceType     String    @default("harian")
+  checkInAt          DateTime?
+  checkOutAt         DateTime?
+  status             String
+  checkInPhoto       String?
+  checkOutPhoto      String?
+  checkInLat         Float?
+  checkInLng         Float?
+  checkInAccuracyM   Float?
+  checkInDistanceM   Float?
+  checkOutLat        Float?
+  checkOutLng        Float?
+  checkOutAccuracyM  Float?
+  checkOutDistanceM  Float?
+  lateMinutes        Int       @default(0)
+  readinessStatus    String    @default("siap")
+  note               String    @default("")
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@unique([userId, date, shiftCode, attendanceType])
+  @@index([date, attendanceType])
+  @@index([userId, date])
+}
+
+model LeaveRequest {
+  id                String    @id @default(cuid())
+  date              String
+  endDate           String?
+  userId            String
+  user              User      @relation("LeaveAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  shiftCode         String
+  type              String
+  reason            String
+  attachmentUrl     String?
+  replacementUserId String?
+  replacementUser   User?     @relation("LeaveReplacement", fields: [replacementUserId], references: [id], onDelete: SetNull)
+  status            String    @default("pending")
+  reviewedById      String?
+  reviewedBy        User?     @relation("LeaveReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  adminNote         String    @default("")
+  createdAt         DateTime  @default(now())
+  reviewedAt        DateTime?
+  updatedAt         DateTime  @updatedAt
+
+  @@index([status, date])
+  @@index([userId, date])
+}
+
+model TaskReport {
+  id           String    @id @default(cuid())
+  date         String
+  userId       String
+  user         User      @relation("ReportAuthor", fields: [userId], references: [id], onDelete: Cascade)
+  shiftCode    String
+  level        String    @default("biasa")
+  category     String
+  locationName String
+  description  String
+  photosJson   String    @default("[]")
+  lat          Float?
+  lng          Float?
+  adminNote    String    @default("")
+  reviewedById String?
+  reviewedBy   User?     @relation("ReportReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  reviewedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([date, level])
+  @@index([userId, date])
+}
