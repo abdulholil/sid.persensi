@@ -51,6 +51,10 @@ export default function AdminJadwalPage() {
         router.replace("/login");
         return;
       }
+      if (res.status === 403) {
+        router.replace("/");
+        return;
+      }
       const d = await res.json();
       setMonth(d.month);
       setTodayWib(d.todayWib);

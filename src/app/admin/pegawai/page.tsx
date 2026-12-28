@@ -50,6 +50,10 @@ export default function AdminPegawaiPage() {
       router.replace("/login");
       return;
     }
+    if (res.status === 403) {
+      router.replace("/");
+      return;
+    }
     const d = await res.json();
     setEmployees(d.employees || []);
     setPosts(d.posts || []);

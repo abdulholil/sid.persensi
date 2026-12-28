@@ -45,6 +45,10 @@ export default function AdminPengajuanPage() {
       router.replace("/login");
       return;
     }
+    if (res.status === 403) {
+      router.replace("/");
+      return;
+    }
     const d = await res.json();
     setRequests(d.requests || []);
     setCounts(d.counts || { all: 0, pending: 0, approved: 0, rejected: 0, covered: 0 });

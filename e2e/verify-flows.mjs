@@ -24,7 +24,7 @@ async function req(path, opts = {}, cookie = "") {
   } catch {
     // non-json page
   }
-  return { status: res.status, json, text, setCookie };
+  return { status: res.status, json, text, setCookie, location: res.headers.get("location") };
 }
 
 function extractSession(setCookie) {
@@ -47,9 +47,14 @@ async function run() {
     }
   };
 
-  // Check all page routes render 200
-  const pages = [
-    "/login",
+  // Check unauthenticated routes redirect to /login, while /login renders 200 without demo accounts
+  await check("PAGE /login (public, no demo accounts)", async () => {
+    const r = await req("/login");
+    assert.equal(r.status, 200);
+    assert.ok(!r.text.includes("Akun Uji Cepat"), "Trial quick-login UI must be removed");
+  });
+
+  const protectedPages = [
     "/",
     "/jadwal",
     "/laporan",
@@ -66,10 +71,11 @@ async function run() {
     "/admin/pegawai",
     "/admin/pengaturan",
   ];
-  for (const p of pages) {
-    await check(`PAGE ${p}`, async () => {
+  for (const p of protectedPages) {
+    await check(`UNAUTH GUARD ${p} -> redirect /login`, async () => {
       const r = await req(p);
-      assert.equal(r.status, 200, `Expected 200 for ${p}, got ${r.status}`);
+      assert.equal(r.status, 307, `Expected 307 for unauthenticated ${p}, got ${r.status}`);
+      assert.ok((r.location || "").includes("/login"), `Expected redirect to /login, got ${r.location}`);
     });
   }
 
@@ -107,9 +113,22 @@ async function run() {
     assert.ok(adminCookie.includes("sipresensi_session="));
   });
 
-  await check("F01-N2 employee blocked from admin API -> 403", async () => {
+  await check("F01-N2 employee blocked from admin API & /admin page", async () => {
     const r = await req("/api/admin/dashboard", {}, empCookie);
     assert.equal(r.status, 403);
+    const pageRes = await req("/admin", {}, empCookie);
+    assert.equal(pageRes.status, 307);
+    const homeRes = await req("/", {}, empCookie);
+    assert.equal(homeRes.status, 200);
+  });
+
+  await check("F01-H3 pengelola can access /admin & /", async () => {
+    const adminPage = await req("/admin", {}, adminCookie);
+    assert.equal(adminPage.status, 200);
+    const pegawaiPage = await req("/admin/pegawai", {}, adminCookie);
+    assert.equal(pegawaiPage.status, 200);
+    const homePage = await req("/", {}, adminCookie);
+    assert.equal(homePage.status, 200);
   });
 
   await check("F01-E1 short password rejected -> 400", async () => {

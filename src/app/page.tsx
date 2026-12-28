@@ -132,6 +132,7 @@ export default function EmployeeHomePage() {
     fetch("/api/employee/home")
       .then(async (res) => {
         if (res.status === 401) {
+          await fetch("/api/auth/logout", { method: "POST" });
           router.replace("/login");
           return null;
         }

@@ -90,6 +90,7 @@ export default function AdminDashboardPage() {
       const q = targetMonth ? `?month=${targetMonth}` : "";
       const res = await fetch(`/api/admin/dashboard${q}`);
       if (res.status === 401) {
+        await fetch("/api/auth/logout", { method: "POST" });
         router.replace("/login");
         return;
       }

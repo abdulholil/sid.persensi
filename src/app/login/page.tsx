@@ -46,12 +46,6 @@ export default function LoginPage() {
     }
   };
 
-  const fillDemo = (id: string, pass: string) => {
-    setEmployeeId(id);
-    setPassword(pass);
-    setError(null);
-  };
-
   return (
     <div className="min-h-screen bg-[#faf8ff] flex flex-col">
       <PwaInstallBanner />
@@ -100,7 +94,7 @@ export default function LoginPage() {
                     required
                     value={employeeId}
                     onChange={(e) => setEmployeeId(e.target.value)}
-                    placeholder="Contoh: STP-01 atau 199005142019031008"
+                    placeholder="Masukkan NIP / ID Pegawai"
                     className="w-full h-12 pl-10 pr-4 rounded-xl border-[1.5px] border-[#cbd5e1] bg-white text-sm text-[#131b2e] focus:outline-none focus:border-[#0058be] focus:ring-2 focus:ring-[#0058be]/20"
                   />
                 </div>
@@ -148,42 +142,6 @@ export default function LoginPage() {
                 <span>{loading ? "Memverifikasi..." : "Masuk ke Aplikasi"}</span>
               </button>
             </form>
-
-            <div className="pt-4 border-t border-slate-100 space-y-2">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#444653] text-center">
-                Akun Uji Cepat (Seed Lokal)
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() => fillDemo("STP-01", "123456")}
-                  className="px-2.5 py-2 rounded-xl bg-[#f2f3ff] hover:bg-[#eaedff] border border-[#dce1ff] text-left cursor-pointer transition"
-                >
-                  <div className="text-xs font-bold text-[#00288e]">Petugas Shift</div>
-                  <div className="font-mono-data text-[10px] text-[#444653]">STP-01</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo("199005142019031008", "123456")}
-                  className="px-2.5 py-2 rounded-xl bg-[#f2f3ff] hover:bg-[#eaedff] border border-[#dce1ff] text-left cursor-pointer transition"
-                >
-                  <div className="text-xs font-bold text-[#00288e]">ASN Reguler</div>
-                  <div className="font-mono-data text-[10px] text-[#444653] truncate">
-                    19900514...
-                  </div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => fillDemo("198204122008011015", "admin123")}
-                  className="px-2.5 py-2 rounded-xl bg-[#ecfdf5] hover:bg-[#d1fae5] border border-[#a7f3d0] text-left cursor-pointer transition"
-                >
-                  <div className="text-xs font-bold text-[#065f46]">Pengelola</div>
-                  <div className="font-mono-data text-[10px] text-[#047857] truncate">
-                    19820412...
-                  </div>
-                </button>
-              </div>
-            </div>
           </div>
 
           <p className="text-center text-xs text-[#444653]">

@@ -1,22 +1,37 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, CheckCircle2, KeyRound, ShieldAlert } from "lucide-react";
 import Link from "next/link";
-import { Suspense } from "react";
 
 function ChangePasswordForm() {
   const router = useRouter();
   const params = useSearchParams();
   const mandatory = params.get("wajib") === "1";
 
+  const [userRole, setUserRole] = useState<string>("pegawai");
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/auth/me")
+      .then(async (r) => {
+        if (r.status === 401) {
+          router.replace("/login");
+          return null;
+        }
+        return r.json();
+      })
+      .then((d) => {
+        if (d?.user?.role) setUserRole(d.user.role);
+      })
+      .catch(() => {});
+  }, [router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,7 +65,7 @@ function ChangePasswordForm() {
       }
       setSuccess(true);
       setTimeout(() => {
-        router.push("/");
+        router.push(userRole === "pengelola" ? "/admin" : "/");
         router.refresh();
       }, 1000);
     } catch {

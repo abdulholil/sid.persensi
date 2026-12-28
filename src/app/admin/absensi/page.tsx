@@ -54,6 +54,10 @@ export default function AdminAbsensiPage() {
           router.replace("/login");
           return null;
         }
+        if (r.status === 403) {
+          router.replace("/");
+          return null;
+        }
         return r.json();
       })
       .then((d) => {

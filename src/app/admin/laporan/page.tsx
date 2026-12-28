@@ -44,6 +44,10 @@ export default function AdminLaporanPage() {
       router.replace("/login");
       return;
     }
+    if (res.status === 403) {
+      router.replace("/");
+      return;
+    }
     const d = await res.json();
     setReports(d.reports || []);
     setEmployees(d.employees || []);

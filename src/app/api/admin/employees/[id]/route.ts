@@ -7,12 +7,27 @@ export async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
-  const { errorResponse } = await requireAdmin();
-  if (errorResponse) return errorResponse;
+  const { user: adminUser, errorResponse } = await requireAdmin();
+  if (errorResponse || !adminUser) return errorResponse;
 
   try {
     const { id } = await context.params;
     const body = await req.json();
+
+    if (id === adminUser.id) {
+      if (body.isActive === false) {
+        return NextResponse.json(
+          { error: "Tidak dapat menonaktifkan akun pengelola yang sedang aktif." },
+          { status: 400 }
+        );
+      }
+      if (body.role === "pegawai") {
+        return NextResponse.json(
+          { error: "Tidak dapat menurunkan peran akun pengelola sendiri." },
+          { status: 400 }
+        );
+      }
+    }
 
     const data: Record<string, unknown> = {};
     if (typeof body.name === "string" && body.name.trim()) {

@@ -87,6 +87,10 @@ export default function AdminRekapPage() {
         router.replace("/login");
         return;
       }
+      if (res.status === 403) {
+        router.replace("/");
+        return;
+      }
       const d: RecapPayload = await res.json();
       setData(d);
       if (!targetMonth) setMonth(d.month);
