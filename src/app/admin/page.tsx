@@ -16,9 +16,12 @@ import {
 } from "lucide-react";
 import { AdminShell } from "@/components/shell/AdminShell";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { getWibParts } from "@/lib/wib";
 
 interface DashboardData {
+  serverTimeMs?: number;
   month: string;
+  currentUser?: { name: string; employeeId: string; mustChangePassword?: boolean };
   institution: { name: string; radiusMeters: number } | null;
   kpis: {
     onDutyCount: number;
@@ -81,14 +84,13 @@ interface DashboardData {
 export default function AdminDashboardPage() {
   const router = useRouter();
   const [data, setData] = useState<DashboardData | null>(null);
-  const [month, setMonth] = useState("");
+  const [month, setMonth] = useState(() => getWibParts().monthKey);
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const loadDashboard = useCallback(
-    async (targetMonth?: string) => {
-      const q = targetMonth ? `?month=${targetMonth}` : "";
-      const res = await fetch(`/api/admin/dashboard${q}`);
+    async (targetMonth: string) => {
+      const res = await fetch(`/api/admin/dashboard?month=${targetMonth}`);
       if (res.status === 401) {
         await fetch("/api/auth/logout", { method: "POST" });
         router.replace("/login");
@@ -99,14 +101,17 @@ export default function AdminDashboardPage() {
         return;
       }
       const d: DashboardData = await res.json();
+      if (d.currentUser?.mustChangePassword) {
+        router.replace("/profil/password?wajib=1");
+        return;
+      }
       setData(d);
-      if (!targetMonth) setMonth(d.month);
     },
     [router]
   );
 
   useEffect(() => {
-    loadDashboard(month || undefined);
+    loadDashboard(month);
   }, [loadDashboard, month]);
 
   const handleDecision = async (id: string, decision: "approved" | "rejected") => {
@@ -123,7 +128,7 @@ export default function AdminDashboardPage() {
       }),
     });
     setBusyId(null);
-    await loadDashboard(month || undefined);
+    await loadDashboard(month);
   };
 
   const q = search.trim().toLowerCase();
@@ -145,6 +150,8 @@ export default function AdminDashboardPage() {
     <AdminShell
       institutionName={data?.institution?.name}
       radiusMeters={data?.institution?.radiusMeters}
+      userName={data?.currentUser?.name}
+      serverTimeMs={data?.serverTimeMs}
       searchQuery={search}
       onSearchChange={setSearch}
     >

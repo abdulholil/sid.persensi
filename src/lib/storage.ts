@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-const UPLOAD_ROOT = path.join(process.cwd(), "storage", "uploads");
+export const UPLOAD_ROOT = path.resolve(process.cwd(), "storage", "uploads");
 
 const ALLOWED_MIME: Record<string, string> = {
   "image/jpeg": "jpg",
@@ -12,10 +12,12 @@ const ALLOWED_MIME: Record<string, string> = {
   "application/pdf": "pdf",
 };
 
+export type UploadFolder = "selfies" | "leaves" | "reports" | "logos";
+
 /** Simpan file base64 data URI ke storage lokal privat, kembalikan relative key. */
 export function saveBase64Upload(
   dataUri: string,
-  folder: "selfies" | "leaves" | "reports" | "logos"
+  folder: UploadFolder
 ): string {
   const match = /^data:([a-zA-Z0-9/+.-]+);base64,(.+)$/.exec(dataUri.trim());
   if (!match) {
@@ -40,11 +42,19 @@ export function saveBase64Upload(
   return `${folder}/${filename}`;
 }
 
+/** Validasi dan ubah relative key menjadi path absolut aman di dalam UPLOAD_ROOT. */
+export function resolveUploadTargetPath(relativeKey: string): string | null {
+  const cleaned = relativeKey.replace(/\\/g, "/").replace(/^\/+/, "");
+  const full = path.resolve(UPLOAD_ROOT, cleaned);
+  if (full !== UPLOAD_ROOT && !full.startsWith(UPLOAD_ROOT + path.sep)) {
+    return null;
+  }
+  return full;
+}
+
 export function resolveUploadPath(relativeKey: string): string | null {
-  const normalized = path.normalize(relativeKey).replace(/^(\.\.(\/|\\|$))+/, "");
-  const full = path.join(UPLOAD_ROOT, normalized);
-  if (!full.startsWith(UPLOAD_ROOT)) return null;
-  if (!fs.existsSync(full)) return null;
+  const full = resolveUploadTargetPath(relativeKey);
+  if (!full || !fs.existsSync(full)) return null;
   return full;
 }
 
@@ -54,4 +64,23 @@ export function getMimeFromFilename(filename: string): string {
   if (ext === ".webp") return "image/webp";
   if (ext === ".pdf") return "application/pdf";
   return "image/jpeg";
+}
+
+/** Daftar seluruh relative key file lokal di dalam storage/uploads. */
+export async function listLocalUploadKeys(): Promise<string[]> {
+  const keys: string[] = [];
+  if (!fs.existsSync(UPLOAD_ROOT)) return keys;
+
+  const folders = await fs.promises.readdir(UPLOAD_ROOT, { withFileTypes: true });
+  for (const dir of folders) {
+    if (!dir.isDirectory()) continue;
+    const dirPath = path.join(UPLOAD_ROOT, dir.name);
+    const files = await fs.promises.readdir(dirPath, { withFileTypes: true });
+    for (const file of files) {
+      if (file.isFile()) {
+        keys.push(`${dir.name}/${file.name}`);
+      }
+    }
+  }
+  return keys;
 }

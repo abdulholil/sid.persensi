@@ -25,10 +25,13 @@ interface AdminShellProps {
   institutionName?: string;
   radiusMeters?: number;
   userName?: string;
+  serverTimeMs?: number;
   searchQuery?: string;
   onSearchChange?: (val: string) => void;
   children: React.ReactNode;
 }
+
+let cachedClockOffsetMs: number | null = null;
 
 const NAV_ITEMS = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
@@ -45,6 +48,7 @@ export function AdminShell({
   institutionName = "SMK Negeri 3 Tangerang",
   radiusMeters = 80,
   userName = "Pengelola",
+  serverTimeMs,
   searchQuery = "",
   onSearchChange,
   children,
@@ -55,16 +59,19 @@ export function AdminShell({
   const [wibTime, setWibTime] = useState("--:--:--");
 
   useEffect(() => {
-    let offsetMs = 0;
-    fetch("/api/clock")
-      .then((r) => r.json())
-      .then((d) => {
-        if (d.serverTimeMs) offsetMs = d.serverTimeMs - Date.now();
-      })
-      .catch(() => {});
+    if (typeof serverTimeMs === "number") {
+      cachedClockOffsetMs = serverTimeMs - Date.now();
+    } else if (cachedClockOffsetMs === null) {
+      fetch("/api/clock")
+        .then((r) => r.json())
+        .then((d) => {
+          if (d.serverTimeMs) cachedClockOffsetMs = d.serverTimeMs - Date.now();
+        })
+        .catch(() => {});
+    }
 
     const tick = () => {
-      const wib = new Date(Date.now() + offsetMs + 7 * 3600 * 1000);
+      const wib = new Date(Date.now() + (cachedClockOffsetMs ?? 0) + 7 * 3600 * 1000);
       const h = String(wib.getUTCHours()).padStart(2, "0");
       const m = String(wib.getUTCMinutes()).padStart(2, "0");
       const s = String(wib.getUTCSeconds()).padStart(2, "0");
@@ -73,7 +80,7 @@ export function AdminShell({
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [serverTimeMs]);
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });

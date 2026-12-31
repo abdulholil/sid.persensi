@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { haversineMeters } from "@/lib/geo";
-import { prisma } from "@/lib/prisma";
+import { scheduleDriveSync } from "@/lib/gdrive";
+import { haversineMeters, parseCoordinate } from "@/lib/geo";
+import { ensureSqliteOptimized, prisma } from "@/lib/prisma";
 import { saveBase64Upload } from "@/lib/storage";
 import {
   evaluateShiftWindow,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/wib";
 
 export async function POST(req: Request) {
+  await ensureSqliteOptimized();
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Belum login." }, { status: 401 });
@@ -18,31 +20,31 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const mode: "harian" | "apel" = body.mode === "apel" ? "apel" : "harian";
-    const lat = Number(body.lat);
-    const lng = Number(body.lng);
+    const lat = parseCoordinate(body.lat);
+    const lng = parseCoordinate(body.lng);
     const accuracy = body.accuracy != null ? Number(body.accuracy) : null;
     const photoBase64 = typeof body.photoBase64 === "string" ? body.photoBase64 : "";
     const readinessStatus =
       body.readinessStatus === "catatan" ? "catatan" : "siap";
     const note = String(body.note ?? "").trim().slice(0, 280);
 
-    const institution = await prisma.institutionSettings.findUnique({
-      where: { id: "default" },
-    });
-    const tolerance = institution?.lateToleranceMinutes ?? 30;
-    const requireGps = institution?.requireGps ?? true;
-    const requireSelfie = institution?.requireSelfie ?? true;
-
     const now = new Date();
     const wib = getWibParts(now);
 
-    const schedules = await prisma.schedule.findMany({
-      where: {
-        userId: user.id,
-        date: { in: [wib.prevDateStr, wib.dateStr, wib.nextDateStr] },
-      },
-      include: { post: true },
-    });
+    const [institution, schedules] = await Promise.all([
+      prisma.institutionSettings.findUnique({ where: { id: "default" } }),
+      prisma.schedule.findMany({
+        where: {
+          userId: user.id,
+          date: { in: [wib.prevDateStr, wib.dateStr, wib.nextDateStr] },
+        },
+        include: { post: true },
+      }),
+    ]);
+
+    const tolerance = institution?.lateToleranceMinutes ?? 30;
+    const requireGps = institution?.requireGps ?? true;
+    const requireSelfie = institution?.requireSelfie ?? true;
 
     const relevant = pickCurrentRelevantSchedule(schedules, tolerance, now);
     const targetDate = mode === "apel" ? wib.dateStr : relevant?.shiftDate ?? wib.dateStr;
@@ -100,6 +102,12 @@ export async function POST(req: Request) {
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
         return NextResponse.json(
           { error: "Koordinat GPS tidak ditemukan. Aktifkan layanan lokasi perangkat Anda." },
+          { status: 400 }
+        );
+      }
+      if (institution?.blockMockGps && accuracy !== null && accuracy < 0) {
+        return NextResponse.json(
+          { error: "Data akurasi GPS tidak valid (terindikasi lokasi palsu)." },
           { status: 400 }
         );
       }
@@ -170,7 +178,7 @@ export async function POST(req: Request) {
         checkInPhoto: photoPath,
         checkInLat: Number.isFinite(lat) ? lat : null,
         checkInLng: Number.isFinite(lng) ? lng : null,
-        checkInAccuracyM: accuracy,
+        checkInAccuracyM: Number.isFinite(accuracy) ? accuracy : null,
         checkInDistanceM: distanceMeters,
         lateMinutes,
         readinessStatus,
@@ -186,13 +194,15 @@ export async function POST(req: Request) {
         checkInPhoto: photoPath,
         checkInLat: Number.isFinite(lat) ? lat : null,
         checkInLng: Number.isFinite(lng) ? lng : null,
-        checkInAccuracyM: accuracy,
+        checkInAccuracyM: Number.isFinite(accuracy) ? accuracy : null,
         checkInDistanceM: distanceMeters,
         lateMinutes,
         readinessStatus,
         note,
       },
     });
+
+    scheduleDriveSync();
 
     return NextResponse.json({
       attendance,

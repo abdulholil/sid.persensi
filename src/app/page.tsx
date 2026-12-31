@@ -34,6 +34,7 @@ interface HomeData {
     positionTitle: string;
     unitOrRegu: string;
     postName: string;
+    mustChangePassword?: boolean;
   };
   institution: {
     name: string;
@@ -140,6 +141,10 @@ export default function EmployeeHomePage() {
       })
       .then((json: HomeData | null) => {
         if (!json) return;
+        if (json.user?.mustChangePassword) {
+          router.replace("/profil/password?wajib=1");
+          return;
+        }
         setData(json);
         setLoading(false);
         offsetMs = json.serverTimeMs - Date.now();

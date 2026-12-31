@@ -1,10 +1,12 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { scheduleDriveSync } from "@/lib/gdrive";
+import { ensureSqliteOptimized, prisma } from "@/lib/prisma";
 import { saveBase64Upload } from "@/lib/storage";
 import { evaluateShiftWindow, getWibParts } from "@/lib/wib";
 
 export async function GET() {
+  await ensureSqliteOptimized();
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Belum login." }, { status: 401 });
@@ -49,6 +51,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  await ensureSqliteOptimized();
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Belum login." }, { status: 401 });
@@ -60,13 +63,18 @@ export async function POST(req: Request) {
     const shiftCode = String(body.shiftCode ?? "");
     const type = String(body.type ?? "");
     const reason = String(body.reason ?? "").trim();
-    const replacementUserId = body.replacementUserId ? String(body.replacementUserId) : null;
+    const replacementUserId = body.replacementUserId
+      ? String(body.replacementUserId)
+      : null;
     const attachmentBase64 =
       typeof body.attachmentBase64 === "string" ? body.attachmentBase64 : "";
 
     if (!date || !shiftCode || !["I", "S", "C", "DL"].includes(type)) {
       return NextResponse.json(
-        { error: "Tanggal, shift, dan jenis pengajuan (Izin/Sakit/Cuti/Dinas Luar) wajib diisi." },
+        {
+          error:
+            "Tanggal, shift, dan jenis pengajuan (Izin/Sakit/Cuti/Dinas Luar) wajib diisi.",
+        },
         { status: 400 }
       );
     }
@@ -78,9 +86,45 @@ export async function POST(req: Request) {
       );
     }
 
-    const sched = await prisma.schedule.findUnique({
-      where: { userId_date: { userId: user.id, date } },
-    });
+    if (replacementUserId === user.id) {
+      return NextResponse.json(
+        { error: "Tidak dapat memilih diri sendiri sebagai rekan pengganti." },
+        { status: 400 }
+      );
+    }
+
+    const [institution, sched, existingAtt, existingPending, replacementExists] =
+      await Promise.all([
+        prisma.institutionSettings.findUnique({ where: { id: "default" } }),
+        prisma.schedule.findUnique({
+          where: { userId_date: { userId: user.id, date } },
+        }),
+        prisma.attendance.findUnique({
+          where: {
+            userId_date_shiftCode_attendanceType: {
+              userId: user.id,
+              date,
+              shiftCode,
+              attendanceType: "harian",
+            },
+          },
+        }),
+        prisma.leaveRequest.findFirst({
+          where: {
+            userId: user.id,
+            date,
+            shiftCode,
+            status: { in: ["pending", "approved"] },
+          },
+        }),
+        replacementUserId
+          ? prisma.user.findFirst({
+              where: { id: replacementUserId, isActive: true },
+              select: { id: true },
+            })
+          : Promise.resolve(null),
+      ]);
+
     if (!sched || sched.shiftCode === "L" || sched.shiftCode !== shiftCode) {
       return NextResponse.json(
         { error: "Pengajuan hanya berlaku untuk shift terjadwal Anda." },
@@ -88,7 +132,15 @@ export async function POST(req: Request) {
       );
     }
 
-    const win = evaluateShiftWindow(date, shiftCode, 30, new Date());
+    if (replacementUserId && !replacementExists) {
+      return NextResponse.json(
+        { error: "Rekan pengganti tidak ditemukan atau tidak aktif." },
+        { status: 400 }
+      );
+    }
+
+    const tolerance = institution?.lateToleranceMinutes ?? 30;
+    const win = evaluateShiftWindow(date, shiftCode, tolerance, new Date());
     if (Date.now() > win.shiftEndAt.getTime()) {
       return NextResponse.json(
         { error: "Shift pada tanggal tersebut sudah berakhir." },
@@ -96,16 +148,6 @@ export async function POST(req: Request) {
       );
     }
 
-    const existingAtt = await prisma.attendance.findUnique({
-      where: {
-        userId_date_shiftCode_attendanceType: {
-          userId: user.id,
-          date,
-          shiftCode,
-          attendanceType: "harian",
-        },
-      },
-    });
     if (existingAtt && existingAtt.checkInAt) {
       return NextResponse.json(
         { error: "Anda sudah melakukan presensi pada shift ini." },
@@ -113,14 +155,6 @@ export async function POST(req: Request) {
       );
     }
 
-    const existingPending = await prisma.leaveRequest.findFirst({
-      where: {
-        userId: user.id,
-        date,
-        shiftCode,
-        status: { in: ["pending", "approved"] },
-      },
-    });
     if (existingPending) {
       return NextResponse.json(
         { error: "Sudah terdapat pengajuan aktif untuk tanggal dan shift tersebut." },
@@ -144,6 +178,8 @@ export async function POST(req: Request) {
         status: "pending",
       },
     });
+
+    scheduleDriveSync();
 
     return NextResponse.json({ request: created }, { status: 201 });
   } catch (err) {

@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { scheduleDriveSync } from "@/lib/gdrive";
+import { parseCoordinate } from "@/lib/geo";
+import { ensureSqliteOptimized, prisma } from "@/lib/prisma";
 import { saveBase64Upload } from "@/lib/storage";
 import { getWibParts, pickCurrentRelevantSchedule } from "@/lib/wib";
 
 export async function GET() {
+  await ensureSqliteOptimized();
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Belum login." }, { status: 401 });
@@ -12,12 +15,9 @@ export async function GET() {
 
   const now = new Date();
   const wib = getWibParts(now);
-  const institution = await prisma.institutionSettings.findUnique({
-    where: { id: "default" },
-  });
-  const tolerance = institution?.lateToleranceMinutes ?? 30;
 
-  const [schedules, posts, reports] = await Promise.all([
+  const [institution, schedules, posts, reports] = await Promise.all([
+    prisma.institutionSettings.findUnique({ where: { id: "default" } }),
     prisma.schedule.findMany({
       where: {
         userId: user.id,
@@ -35,6 +35,7 @@ export async function GET() {
     }),
   ]);
 
+  const tolerance = institution?.lateToleranceMinutes ?? 30;
   const activeWindow = pickCurrentRelevantSchedule(schedules, tolerance, now);
 
   return NextResponse.json({
@@ -48,6 +49,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  await ensureSqliteOptimized();
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Belum login." }, { status: 401 });
@@ -62,34 +64,41 @@ export async function POST(req: Request) {
     const photosBase64 = Array.isArray(body.photosBase64)
       ? (body.photosBase64 as string[]).slice(0, 3)
       : [];
-    const lat = body.lat != null ? Number(body.lat) : null;
-    const lng = body.lng != null ? Number(body.lng) : null;
+    const lat = parseCoordinate(body.lat);
+    const lng = parseCoordinate(body.lng);
 
     if (!category || !locationName || description.length < 10) {
       return NextResponse.json(
-        { error: "Jenis tugas, lokasi, dan uraian minimal 10 karakter wajib diisi." },
+        {
+          error:
+            "Jenis tugas, lokasi, dan uraian minimal 10 karakter wajib diisi.",
+        },
         { status: 400 }
       );
     }
 
     const now = new Date();
     const wib = getWibParts(now);
-    const institution = await prisma.institutionSettings.findUnique({
-      where: { id: "default" },
-    });
-    const tolerance = institution?.lateToleranceMinutes ?? 30;
 
-    const schedules = await prisma.schedule.findMany({
-      where: {
-        userId: user.id,
-        date: { in: [wib.prevDateStr, wib.dateStr, wib.nextDateStr] },
-      },
-    });
+    const [institution, schedules] = await Promise.all([
+      prisma.institutionSettings.findUnique({ where: { id: "default" } }),
+      prisma.schedule.findMany({
+        where: {
+          userId: user.id,
+          date: { in: [wib.prevDateStr, wib.dateStr, wib.nextDateStr] },
+        },
+      }),
+    ]);
+
+    const tolerance = institution?.lateToleranceMinutes ?? 30;
     const activeWindow = pickCurrentRelevantSchedule(schedules, tolerance, now);
 
     if (!activeWindow || !activeWindow.isShiftRunning) {
       return NextResponse.json(
-        { error: "Laporan tugas hanya dapat dibuat saat shift tugas sedang berjalan." },
+        {
+          error:
+            "Laporan tugas hanya dapat dibuat saat shift tugas sedang berjalan.",
+        },
         { status: 400 }
       );
     }
@@ -113,6 +122,8 @@ export async function POST(req: Request) {
       },
     });
 
+    scheduleDriveSync();
+
     return NextResponse.json(
       { report: { ...created, photos: savedPhotos } },
       { status: 201 }
@@ -120,7 +131,10 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("Create report error:", err);
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Gagal menyimpan laporan tugas." },
+      {
+        error:
+          err instanceof Error ? err.message : "Gagal menyimpan laporan tugas.",
+      },
       { status: 500 }
     );
   }

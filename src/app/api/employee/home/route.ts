@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { finalizeExpiredShifts } from "@/lib/evaluator";
-import { prisma } from "@/lib/prisma";
+import { ensureSqliteOptimized, prisma } from "@/lib/prisma";
 import {
   getWibParts,
   isApelWindowOpen,
@@ -9,53 +9,68 @@ import {
 } from "@/lib/wib";
 
 export async function GET() {
+  await ensureSqliteOptimized();
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Belum login." }, { status: 401 });
   }
 
-  const institution = await prisma.institutionSettings.findUnique({
-    where: { id: "default" },
-  });
-  const tolerance = institution?.lateToleranceMinutes ?? 30;
-  await finalizeExpiredShifts(tolerance);
-
   const now = new Date();
   const wib = getWibParts(now);
 
-  const [schedules, monthAttendances, todayReports, posts, activeLeaves] =
-    await Promise.all([
-      prisma.schedule.findMany({
-        where: {
-          userId: user.id,
-          date: { in: [wib.prevDateStr, wib.dateStr, wib.nextDateStr] },
-        },
-        include: { post: true },
-      }),
-      prisma.attendance.findMany({
-        where: {
-          userId: user.id,
-          date: { startsWith: wib.monthKey },
-          attendanceType: "harian",
-        },
-      }),
-      prisma.taskReport.findMany({
-        where: { userId: user.id, date: wib.dateStr },
-        orderBy: { createdAt: "desc" },
-        take: 5,
-      }),
-      prisma.locationPost.findMany({
-        where: { isActive: true },
-        orderBy: { name: "asc" },
-      }),
-      prisma.leaveRequest.findMany({
-        where: {
-          userId: user.id,
-          date: { in: [wib.prevDateStr, wib.dateStr, wib.nextDateStr] },
-          status: { in: ["pending", "approved"] },
-        },
-      }),
-    ]);
+  // Jalankan semua query utama secara paralel agar waktu muat minimal
+  const [
+    institution,
+    schedules,
+    monthAttendances,
+    todayReports,
+    posts,
+    activeLeaves,
+    todayApel,
+  ] = await Promise.all([
+    prisma.institutionSettings.findUnique({ where: { id: "default" } }),
+    prisma.schedule.findMany({
+      where: {
+        userId: user.id,
+        date: { in: [wib.prevDateStr, wib.dateStr, wib.nextDateStr] },
+      },
+      include: { post: true },
+    }),
+    prisma.attendance.findMany({
+      where: {
+        userId: user.id,
+        date: { startsWith: wib.monthKey },
+        attendanceType: "harian",
+      },
+    }),
+    prisma.taskReport.findMany({
+      where: { userId: user.id, date: wib.dateStr },
+      orderBy: { createdAt: "desc" },
+      take: 5,
+    }),
+    prisma.locationPost.findMany({
+      where: { isActive: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.leaveRequest.findMany({
+      where: {
+        userId: user.id,
+        date: { in: [wib.prevDateStr, wib.dateStr, wib.nextDateStr] },
+        status: { in: ["pending", "approved"] },
+      },
+    }),
+    prisma.attendance.findFirst({
+      where: {
+        userId: user.id,
+        date: wib.dateStr,
+        attendanceType: "apel",
+      },
+    }),
+  ]);
+
+  const tolerance = institution?.lateToleranceMinutes ?? 30;
+  // Evaluasi shift lewat waktu di latar belakang (throttled 3 menit) agar beranda tidak terblokir
+  void finalizeExpiredShifts(tolerance).catch(() => {});
 
   const activeWindow = pickCurrentRelevantSchedule(schedules, tolerance, now);
 
@@ -63,26 +78,31 @@ export async function GET() {
     ? schedules.find((s) => s.date === activeWindow.shiftDate)
     : undefined;
 
-  const activeAttendance = activeWindow
-    ? await prisma.attendance.findUnique({
-        where: {
-          userId_date_shiftCode_attendanceType: {
-            userId: user.id,
-            date: activeWindow.shiftDate,
-            shiftCode: activeWindow.shiftCode,
-            attendanceType: "harian",
-          },
-        },
-      })
+  let activeAttendance = activeWindow
+    ? monthAttendances.find(
+        (a) =>
+          a.date === activeWindow.shiftDate &&
+          a.shiftCode === activeWindow.shiftCode
+      ) ?? null
     : null;
 
-  const todayApel = await prisma.attendance.findFirst({
-    where: {
-      userId: user.id,
-      date: wib.dateStr,
-      attendanceType: "apel",
-    },
-  });
+  // Jika shift aktif berasal dari bulan sebelumnya (lintas pergantian bulan)
+  if (
+    activeWindow &&
+    !activeAttendance &&
+    !activeWindow.shiftDate.startsWith(wib.monthKey)
+  ) {
+    activeAttendance = await prisma.attendance.findUnique({
+      where: {
+        userId_date_shiftCode_attendanceType: {
+          userId: user.id,
+          date: activeWindow.shiftDate,
+          shiftCode: activeWindow.shiftCode,
+          attendanceType: "harian",
+        },
+      },
+    });
+  }
 
   const activeLeave = activeWindow
     ? activeLeaves.find(
@@ -92,7 +112,6 @@ export async function GET() {
       ) ?? null
     : null;
 
-  // Hitung statistik bulan berjalan
   const stats = { H: 0, T: 0, PC: 0, I: 0, S: 0, C: 0, DL: 0, A: 0, total: 0 };
   let totalLateMinutes = 0;
   for (const att of monthAttendances) {
@@ -119,6 +138,7 @@ export async function GET() {
       positionTitle: user.positionTitle,
       unitOrRegu: user.unitOrRegu,
       postName: targetPost?.name ?? "Area Instansi",
+      mustChangePassword: user.mustChangePassword,
     },
     institution,
     targetGeofence: {

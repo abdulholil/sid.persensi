@@ -18,3 +18,15 @@ export function haversineMeters(
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return Math.round(R * c);
 }
+
+/**
+ * Parse koordinat opsional dari payload JSON.
+ * Mengembalikan NaN bila kosong/null/boolean (mencegah Number(null) === 0).
+ */
+export function parseCoordinate(value: unknown): number {
+  if (value === null || value === undefined || value === "" || typeof value === "boolean") {
+    return Number.NaN;
+  }
+  const n = Number(value);
+  return Number.isFinite(n) ? n : Number.NaN;
+}

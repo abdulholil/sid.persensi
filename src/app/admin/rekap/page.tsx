@@ -12,6 +12,7 @@ import {
 import { AdminShell } from "@/components/shell/AdminShell";
 import { BrandLogo } from "@/components/ui/BrandLogo";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { getWibParts } from "@/lib/wib";
 
 interface RecapRow {
   userId: string;
@@ -74,15 +75,14 @@ interface RecapPayload {
 
 export default function AdminRekapPage() {
   const router = useRouter();
-  const [month, setMonth] = useState("");
+  const [month, setMonth] = useState(() => getWibParts().monthKey);
   const [search, setSearch] = useState("");
   const [data, setData] = useState<RecapPayload | null>(null);
   const [expandedUser, setExpandedUser] = useState<string | null>(null);
 
   const loadRecap = useCallback(
-    async (targetMonth?: string) => {
-      const q = targetMonth ? `?month=${targetMonth}` : "";
-      const res = await fetch(`/api/admin/recap${q}`);
+    async (targetMonth: string) => {
+      const res = await fetch(`/api/admin/recap?month=${targetMonth}`);
       if (res.status === 401) {
         router.replace("/login");
         return;
@@ -93,13 +93,12 @@ export default function AdminRekapPage() {
       }
       const d: RecapPayload = await res.json();
       setData(d);
-      if (!targetMonth) setMonth(d.month);
     },
     [router]
   );
 
   useEffect(() => {
-    loadRecap(month || undefined);
+    loadRecap(month);
   }, [loadRecap, month]);
 
   const q = search.trim().toLowerCase();

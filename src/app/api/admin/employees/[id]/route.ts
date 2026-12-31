@@ -1,18 +1,31 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { hashPassword } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { scheduleDriveSync } from "@/lib/gdrive";
+import { ensureSqliteOptimized, prisma } from "@/lib/prisma";
 
 export async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  await ensureSqliteOptimized();
   const { user: adminUser, errorResponse } = await requireAdmin();
   if (errorResponse || !adminUser) return errorResponse;
 
   try {
     const { id } = await context.params;
     const body = await req.json();
+
+    const target = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true },
+    });
+    if (!target) {
+      return NextResponse.json(
+        { error: "Data pegawai tidak ditemukan." },
+        { status: 404 }
+      );
+    }
 
     if (id === adminUser.id) {
       if (body.isActive === false) {
@@ -61,6 +74,8 @@ export async function PATCH(
       data,
       include: { post: true },
     });
+
+    scheduleDriveSync();
 
     return NextResponse.json({
       employee: {

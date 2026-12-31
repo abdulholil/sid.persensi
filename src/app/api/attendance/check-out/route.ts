@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { haversineMeters } from "@/lib/geo";
-import { prisma } from "@/lib/prisma";
+import { scheduleDriveSync } from "@/lib/gdrive";
+import { haversineMeters, parseCoordinate } from "@/lib/geo";
+import { ensureSqliteOptimized, prisma } from "@/lib/prisma";
 import { saveBase64Upload } from "@/lib/storage";
 import { evaluateShiftWindow } from "@/lib/wib";
 
 export async function POST(req: Request) {
+  await ensureSqliteOptimized();
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Belum login." }, { status: 401 });
@@ -13,20 +15,30 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json();
-    const attendanceId = String(body.attendanceId ?? "");
-    const lat = Number(body.lat);
-    const lng = Number(body.lng);
+    const attendanceId = String(body.attendanceId ?? "").trim();
+    if (!attendanceId) {
+      return NextResponse.json(
+        { error: "ID sesi presensi datang tidak ditemukan." },
+        { status: 400 }
+      );
+    }
+
+    const lat = parseCoordinate(body.lat);
+    const lng = parseCoordinate(body.lng);
     const accuracy = body.accuracy != null ? Number(body.accuracy) : null;
     const photoBase64 = typeof body.photoBase64 === "string" ? body.photoBase64 : "";
     const note = String(body.note ?? "").trim().slice(0, 280);
 
-    const attendance = await prisma.attendance.findFirst({
-      where: {
-        id: attendanceId,
-        userId: user.id,
-        attendanceType: "harian",
-      },
-    });
+    const [attendance, institution] = await Promise.all([
+      prisma.attendance.findFirst({
+        where: {
+          id: attendanceId,
+          userId: user.id,
+          attendanceType: "harian",
+        },
+      }),
+      prisma.institutionSettings.findUnique({ where: { id: "default" } }),
+    ]);
 
     if (!attendance || !attendance.checkInAt) {
       return NextResponse.json(
@@ -42,9 +54,6 @@ export async function POST(req: Request) {
       );
     }
 
-    const institution = await prisma.institutionSettings.findUnique({
-      where: { id: "default" },
-    });
     const tolerance = institution?.lateToleranceMinutes ?? 30;
     const requireGps = institution?.requireGps ?? true;
     const requireSelfie = institution?.requireSelfie ?? true;
@@ -63,6 +72,12 @@ export async function POST(req: Request) {
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
         return NextResponse.json(
           { error: "Koordinat GPS tidak tersedia untuk verifikasi presensi pulang." },
+          { status: 400 }
+        );
+      }
+      if (institution?.blockMockGps && accuracy !== null && accuracy < 0) {
+        return NextResponse.json(
+          { error: "Data akurasi GPS tidak valid (terindikasi lokasi palsu)." },
           { status: 400 }
         );
       }
@@ -110,7 +125,7 @@ export async function POST(req: Request) {
         checkOutPhoto: photoPath,
         checkOutLat: Number.isFinite(lat) ? lat : null,
         checkOutLng: Number.isFinite(lng) ? lng : null,
-        checkOutAccuracyM: accuracy,
+        checkOutAccuracyM: Number.isFinite(accuracy) ? accuracy : null,
         checkOutDistanceM: distanceMeters,
         status: finalStatus,
         note: note
@@ -120,6 +135,8 @@ export async function POST(req: Request) {
           : attendance.note,
       },
     });
+
+    scheduleDriveSync();
 
     return NextResponse.json({
       attendance: updated,

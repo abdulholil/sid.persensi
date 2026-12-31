@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, RefreshCw, Save } from "lucide-react";
 import { AdminShell } from "@/components/shell/AdminShell";
+import { getWibParts } from "@/lib/wib";
 
 interface EmployeeRow {
   id: string;
@@ -32,8 +33,8 @@ const CELL_STYLE: Record<string, string> = {
 
 export default function AdminJadwalPage() {
   const router = useRouter();
-  const [month, setMonth] = useState("");
-  const [todayWib, setTodayWib] = useState("");
+  const [month, setMonth] = useState(() => getWibParts().monthKey);
+  const [todayWib, setTodayWib] = useState(() => getWibParts().dateStr);
   const [employees, setEmployees] = useState<EmployeeRow[]>([]);
   const [grid, setGrid] = useState<Map<string, string>>(new Map());
   const [dirty, setDirty] = useState<Map<string, { userId: string; date: string; shiftCode: string }>>(
@@ -44,9 +45,8 @@ export default function AdminJadwalPage() {
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
   const loadSchedules = useCallback(
-    async (targetMonth?: string) => {
-      const q = targetMonth ? `?month=${targetMonth}` : "";
-      const res = await fetch(`/api/admin/schedules${q}`);
+    async (targetMonth: string) => {
+      const res = await fetch(`/api/admin/schedules?month=${targetMonth}`);
       if (res.status === 401) {
         router.replace("/login");
         return;
@@ -56,7 +56,6 @@ export default function AdminJadwalPage() {
         return;
       }
       const d = await res.json();
-      setMonth(d.month);
       setTodayWib(d.todayWib);
       setEmployees(d.employees || []);
       setInstitutionName(d.institution?.name || "");
@@ -71,10 +70,10 @@ export default function AdminJadwalPage() {
   );
 
   useEffect(() => {
-    loadSchedules(month || undefined);
+    loadSchedules(month);
   }, [loadSchedules, month]);
 
-  const [yNum, mNum] = (month || "2026-12").split("-").map(Number);
+  const [yNum, mNum] = month.split("-").map(Number);
   const daysInMonth = new Date(Date.UTC(yNum, mNum, 0)).getUTCDate();
   const dates = Array.from({ length: daysInMonth }, (_, i) => {
     const day = String(i + 1).padStart(2, "0");

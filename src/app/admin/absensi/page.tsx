@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Camera, MapPin, X } from "lucide-react";
 import { AdminShell } from "@/components/shell/AdminShell";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { getWibParts } from "@/lib/wib";
 
 interface AttendanceRecord {
   id: string;
@@ -38,7 +39,7 @@ function fmtWib(iso: string | null) {
 
 export default function AdminAbsensiPage() {
   const router = useRouter();
-  const [date, setDate] = useState("");
+  const [date, setDate] = useState(() => getWibParts().dateStr);
   const [typeFilter, setTypeFilter] = useState("all");
   const [records, setRecords] = useState<AttendanceRecord[]>([]);
   const [search, setSearch] = useState("");
@@ -46,7 +47,7 @@ export default function AdminAbsensiPage() {
 
   useEffect(() => {
     const params = new URLSearchParams();
-    if (date) params.set("date", date);
+    params.set("date", date);
     if (typeFilter) params.set("type", typeFilter);
     fetch(`/api/admin/attendance?${params.toString()}`)
       .then(async (r) => {
@@ -62,7 +63,6 @@ export default function AdminAbsensiPage() {
       })
       .then((d) => {
         if (!d) return;
-        if (!date) setDate(d.date);
         setRecords(d.records || []);
       });
   }, [date, typeFilter, router]);

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
+import { fetchMissingUploadFromDrive } from "@/lib/gdrive";
 import { prisma } from "@/lib/prisma";
 import { getMimeFromFilename, resolveUploadPath } from "@/lib/storage";
 
@@ -15,10 +16,6 @@ export async function GET(
 
   const { path: segments } = await context.params;
   const rel = segments.join("/");
-  const fullPath = resolveUploadPath(rel);
-  if (!fullPath) {
-    return NextResponse.json({ error: "Berkas tidak ditemukan." }, { status: 404 });
-  }
 
   // Logo instansi dapat dilihat semua pengguna terautentikasi; berkas sensitif hanya pemilik atau pengelola
   if (!rel.startsWith("logos/") && user.role !== "pengelola") {
@@ -40,14 +37,28 @@ export async function GET(
       }));
 
     if (!owned) {
-      return NextResponse.json({ error: "Anda tidak berhak mengakses berkas ini." }, { status: 403 });
+      return NextResponse.json(
+        { error: "Anda tidak berhak mengakses berkas ini." },
+        { status: 403 }
+      );
     }
   }
 
-  const buf = fs.readFileSync(fullPath);
-  return new NextResponse(buf, {
+  const fullPath = resolveUploadPath(rel);
+  let buf: Buffer | null = null;
+  if (fullPath) {
+    buf = await fs.promises.readFile(fullPath);
+  } else {
+    buf = await fetchMissingUploadFromDrive(rel);
+  }
+
+  if (!buf) {
+    return NextResponse.json({ error: "Berkas tidak ditemukan." }, { status: 404 });
+  }
+
+  return new NextResponse(new Uint8Array(buf), {
     headers: {
-      "Content-Type": getMimeFromFilename(fullPath),
+      "Content-Type": getMimeFromFilename(rel),
       "Cache-Control": "private, max-age=3600",
     },
   });

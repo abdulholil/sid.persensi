@@ -384,6 +384,19 @@ export default function AdminPegawaiPage() {
               </div>
             </div>
 
+            <div className="space-y-1">
+              <label className="text-xs font-bold text-[#444653]">
+                No. HP / WhatsApp
+              </label>
+              <input
+                type="tel"
+                value={form.phone}
+                onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
+                placeholder="08xxxxxxxxxx"
+                className="w-full h-10 px-3 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+
             {!editing && (
               <div className="space-y-1">
                 <label className="text-xs font-bold text-[#444653]">

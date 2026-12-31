@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { hashPassword } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { scheduleDriveSync } from "@/lib/gdrive";
+import { ensureSqliteOptimized, prisma } from "@/lib/prisma";
 
 export async function GET() {
+  await ensureSqliteOptimized();
   const { errorResponse } = await requireAdmin();
   if (errorResponse) return errorResponse;
 
@@ -34,6 +36,7 @@ export async function GET() {
 }
 
 export async function POST(req: Request) {
+  await ensureSqliteOptimized();
   const { errorResponse } = await requireAdmin();
   if (errorResponse) return errorResponse;
 
@@ -50,7 +53,10 @@ export async function POST(req: Request) {
 
     if (!employeeId || !name || tempPassword.length < 6) {
       return NextResponse.json(
-        { error: "NIP/ID, nama lengkap, dan password awal (min 6 karakter) wajib diisi." },
+        {
+          error:
+            "NIP/ID, nama lengkap, dan password awal (min 6 karakter) wajib diisi.",
+        },
         { status: 400 }
       );
     }
@@ -77,6 +83,8 @@ export async function POST(req: Request) {
       },
       include: { post: true },
     });
+
+    scheduleDriveSync();
 
     return NextResponse.json({ employee: created }, { status: 201 });
   } catch (err) {

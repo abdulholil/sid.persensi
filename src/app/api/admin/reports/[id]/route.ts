@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
-import { prisma } from "@/lib/prisma";
+import { scheduleDriveSync } from "@/lib/gdrive";
+import { ensureSqliteOptimized, prisma } from "@/lib/prisma";
 
 export async function PATCH(
   req: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  await ensureSqliteOptimized();
   const { user, errorResponse } = await requireAdmin();
   if (errorResponse || !user) return errorResponse!;
 
@@ -22,6 +24,8 @@ export async function PATCH(
         reviewedAt: new Date(),
       },
     });
+
+    scheduleDriveSync();
 
     return NextResponse.json({ report: updated });
   } catch (err) {

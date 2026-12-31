@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { finalizeExpiredShifts } from "@/lib/evaluator";
-import { prisma } from "@/lib/prisma";
+import { ensureSqliteOptimized, prisma } from "@/lib/prisma";
 import { getWibParts } from "@/lib/wib";
 
 export async function GET(req: Request) {
+  await ensureSqliteOptimized();
   const { errorResponse } = await requireAdmin();
   if (errorResponse) return errorResponse;
 
@@ -33,16 +34,40 @@ export async function GET(req: Request) {
     }),
   ]);
 
-  const totals = { H: 0, T: 0, PC: 0, I: 0, S: 0, C: 0, DL: 0, A: 0, apel: 0, reports: 0 };
+  const harianByUser = new Map<string, typeof attendances>();
+  const apelCountByUser = new Map<string, number>();
+  for (const a of attendances) {
+    if (a.attendanceType === "harian") {
+      const list = harianByUser.get(a.userId);
+      if (list) list.push(a);
+      else harianByUser.set(a.userId, [a]);
+    } else if (a.attendanceType === "apel") {
+      apelCountByUser.set(a.userId, (apelCountByUser.get(a.userId) ?? 0) + 1);
+    }
+  }
+
+  const reportCountByUser = new Map<string, number>();
+  for (const r of reports) {
+    reportCountByUser.set(r.userId, (reportCountByUser.get(r.userId) ?? 0) + 1);
+  }
+
+  const totals = {
+    H: 0,
+    T: 0,
+    PC: 0,
+    I: 0,
+    S: 0,
+    C: 0,
+    DL: 0,
+    A: 0,
+    apel: 0,
+    reports: 0,
+  };
 
   const rows = employees.map((emp) => {
-    const empAtt = attendances.filter(
-      (a) => a.userId === emp.id && a.attendanceType === "harian"
-    );
-    const empApel = attendances.filter(
-      (a) => a.userId === emp.id && a.attendanceType === "apel"
-    );
-    const empReports = reports.filter((r) => r.userId === emp.id);
+    const empAtt = harianByUser.get(emp.id) ?? [];
+    const empApelCount = apelCountByUser.get(emp.id) ?? 0;
+    const empReportCount = reportCountByUser.get(emp.id) ?? 0;
 
     const c = { H: 0, T: 0, PC: 0, I: 0, S: 0, C: 0, DL: 0, A: 0 };
     for (const a of empAtt) {
@@ -62,8 +87,8 @@ export async function GET(req: Request) {
     totals.C += c.C;
     totals.DL += c.DL;
     totals.A += c.A;
-    totals.apel += empApel.length;
-    totals.reports += empReports.length;
+    totals.apel += empApelCount;
+    totals.reports += empReportCount;
 
     const totalShifts = empAtt.length;
     const positive = c.H + c.I + c.S + c.C + c.DL;
@@ -78,8 +103,8 @@ export async function GET(req: Request) {
       unitOrRegu: emp.unitOrRegu,
       postName: emp.post?.name ?? "Umum",
       ...c,
-      apelCount: empApel.length,
-      reportCount: empReports.length,
+      apelCount: empApelCount,
+      reportCount: empReportCount,
       disciplineRate,
       details: empAtt,
     };

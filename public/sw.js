@@ -1,5 +1,5 @@
-const CACHE_NAME = "sipresensi-shell-v1";
-const SHELL_ASSETS = ["/", "/login", "/manifest.webmanifest", "/icons/icon.svg"];
+const CACHE_NAME = "sipresensi-shell-v2";
+const SHELL_ASSETS = ["/manifest.webmanifest", "/icons/icon.svg"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -18,10 +18,34 @@ self.addEventListener("activate", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
-  if (event.request.method !== "GET" || event.request.url.includes("/api/")) {
+  const req = event.request;
+  if (req.method !== "GET" || req.url.includes("/api/")) {
     return;
   }
-  event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
-  );
+
+  const url = new URL(req.url);
+  // Cache-first untuk aset statis immutable Next.js & ikon
+  if (
+    url.pathname.startsWith("/_next/static/") ||
+    url.pathname.startsWith("/icons/") ||
+    url.pathname === "/manifest.webmanifest"
+  ) {
+    event.respondWith(
+      caches.match(req).then(
+        (cached) =>
+          cached ||
+          fetch(req).then((res) => {
+            if (res.ok) {
+              const clone = res.clone();
+              caches.open(CACHE_NAME).then((c) => c.put(req, clone));
+            }
+            return res;
+          })
+      )
+    );
+    return;
+  }
+
+  // Network-first untuk halaman HTML
+  event.respondWith(fetch(req).catch(() => caches.match(req)));
 });

@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
 import { getSessionUser, hashPassword, verifyPassword } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
+import { scheduleDriveSync } from "@/lib/gdrive";
+import { ensureSqliteOptimized, prisma } from "@/lib/prisma";
 
 export async function POST(req: Request) {
+  await ensureSqliteOptimized();
   const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: "Belum login." }, { status: 401 });
@@ -48,6 +50,8 @@ export async function POST(req: Request) {
         mustChangePassword: false,
       },
     });
+
+    scheduleDriveSync();
 
     return NextResponse.json({ ok: true });
   } catch (err) {

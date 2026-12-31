@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { MobileShell } from "@/components/shell/MobileShell";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import { getWibParts } from "@/lib/wib";
 
 interface ScheduleItem {
   id: string;
@@ -59,8 +60,8 @@ function fmtTime(iso: string | null) {
 
 export default function JadwalPage() {
   const router = useRouter();
-  const [month, setMonth] = useState("");
-  const [todayWib, setTodayWib] = useState("");
+  const [month, setMonth] = useState(() => getWibParts().monthKey);
+  const [todayWib, setTodayWib] = useState(() => getWibParts().dateStr);
   const [schedules, setSchedules] = useState<ScheduleItem[]>([]);
   const [attendances, setAttendances] = useState<AttendanceItem[]>([]);
   const [counts, setCounts] = useState<Record<string, number>>({});
@@ -80,7 +81,6 @@ export default function JadwalPage() {
       })
       .then((d) => {
         if (!d) return;
-        setMonth(d.month);
         setTodayWib(d.todayWib);
         setSchedules(d.schedules);
         setAttendances(d.attendances);

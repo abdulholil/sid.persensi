@@ -101,25 +101,32 @@ function CameraVerifyInner() {
     );
   }, []);
 
-  const startCamera = useCallback(async () => {
+  const startCamera = useCallback(async (isCancelled?: () => boolean) => {
     setCamError(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: "user", width: { ideal: 720 }, height: { ideal: 720 } },
         audio: false,
       });
+      if (isCancelled?.()) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
       if (videoRef.current) {
         videoRef.current.srcObject = stream;
       }
     } catch {
-      setCamError(
-        "Kamera depan tidak tersedia atau izin kamera ditolak. Anda tetap dapat mengunggah foto langsung jika perangkat tidak memiliki kamera."
-      );
+      if (!isCancelled?.()) {
+        setCamError(
+          "Kamera depan tidak tersedia atau izin kamera ditolak. Anda tetap dapat mengunggah foto langsung jika perangkat tidak memiliki kamera."
+        );
+      }
     }
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
     let offsetMs = 0;
     let clockTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -132,7 +139,7 @@ function CameraVerifyInner() {
         return r.json();
       })
       .then((json: TargetInfo | null) => {
-        if (!json) return;
+        if (!json || cancelled) return;
         setInfo(json);
         offsetMs = json.serverTimeMs - Date.now();
         clockTimer = setInterval(() => {
@@ -146,16 +153,23 @@ function CameraVerifyInner() {
         fetchGps(json.targetGeofence.lat, json.targetGeofence.lng);
       });
 
-    startCamera();
+    startCamera(() => cancelled);
 
     return () => {
+      cancelled = true;
       if (clockTimer) clearInterval(clockTimer);
       streamRef.current?.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
     };
   }, [fetchGps, router, startCamera]);
 
   const handleCapture = () => {
     if (!videoRef.current || !info) return;
+    if (videoRef.current.readyState < 2 || videoRef.current.videoWidth === 0) {
+      setSubmitError("Kamera masih memuat video, tunggu sebentar lalu coba lagi.");
+      return;
+    }
+    setSubmitError(null);
     const dataUrl = captureVideoFrameWithWatermark(
       videoRef.current,
       `${wibClock} • ${info.user.employeeId}`,
@@ -230,8 +244,9 @@ function CameraVerifyInner() {
   const radiusMax = info?.targetGeofence.radiusMeters ?? 80;
   const inRadius = coords !== null && coords.distanceM <= radiusMax;
   const requireGps = info?.institution?.requireGps ?? true;
+  const requireSelfie = info?.institution?.requireSelfie ?? true;
   const canSubmit =
-    Boolean(capturedPhoto) &&
+    (!requireSelfie || Boolean(capturedPhoto)) &&
     (!requireGps || inRadius) &&
     !submitting &&
     !successMsg;
@@ -483,7 +498,7 @@ function CameraVerifyInner() {
           <span>
             {submitting
               ? "Mengirim Verifikasi..."
-              : !capturedPhoto
+              : requireSelfie && !capturedPhoto
               ? "Ambil Swafoto Terlebih Dahulu"
               : requireGps && !inRadius
               ? "Di Luar Radius Geofence"

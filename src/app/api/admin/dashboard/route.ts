@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/admin-auth";
 import { finalizeExpiredShifts } from "@/lib/evaluator";
-import { prisma } from "@/lib/prisma";
+import { ensureSqliteOptimized, prisma } from "@/lib/prisma";
 import { evaluateShiftWindow, getWibParts } from "@/lib/wib";
 
 export async function GET(req: Request) {
-  const { errorResponse } = await requireAdmin();
-  if (errorResponse) return errorResponse;
+  await ensureSqliteOptimized();
+  const { user, errorResponse } = await requireAdmin();
+  if (errorResponse || !user) return errorResponse!;
 
   const { searchParams } = new URL(req.url);
   const now = new Date();
@@ -18,14 +19,17 @@ export async function GET(req: Request) {
   });
   await finalizeExpiredShifts(institution?.lateToleranceMinutes ?? 30);
 
+  const windowDates = [wib.prevDateStr, wib.dateStr, wib.nextDateStr];
+
   const [
     employees,
     posts,
-    todaySchedules,
-    todayAttendances,
+    windowSchedules,
+    windowAttendances,
     monthAttendances,
     monthReports,
     pendingLeaves,
+    pendingLeavesCount,
     recentReports,
   ] = await Promise.all([
     prisma.user.findMany({
@@ -35,11 +39,11 @@ export async function GET(req: Request) {
     }),
     prisma.locationPost.findMany({ where: { isActive: true } }),
     prisma.schedule.findMany({
-      where: { date: { in: [wib.prevDateStr, wib.dateStr] } },
+      where: { date: { in: windowDates } },
       include: { user: { include: { post: true } }, post: true },
     }),
     prisma.attendance.findMany({
-      where: { date: wib.dateStr, attendanceType: "harian" },
+      where: { date: { in: windowDates }, attendanceType: "harian" },
       include: { user: true },
     }),
     prisma.attendance.findMany({
@@ -57,6 +61,7 @@ export async function GET(req: Request) {
       orderBy: { createdAt: "desc" },
       take: 5,
     }),
+    prisma.leaveRequest.count({ where: { status: "pending" } }),
     prisma.taskReport.findMany({
       include: { user: { include: { post: true } } },
       orderBy: { createdAt: "desc" },
@@ -64,8 +69,11 @@ export async function GET(req: Request) {
     }),
   ]);
 
-  // Hitung petugas yang sedang bertugas sekarang
-  const todayAttByUser = new Map(todayAttendances.map((a) => [a.userId, a]));
+  // Kunci berdasarkan userId:date:shiftCode agar shift lintas tengah malam akurat
+  const windowAttMap = new Map(
+    windowAttendances.map((a) => [`${a.userId}:${a.date}:${a.shiftCode}`, a])
+  );
+
   const activePersonnel: Array<{
     userId: string;
     name: string;
@@ -78,8 +86,8 @@ export async function GET(req: Request) {
   }> = [];
 
   let waitingShiftCount = 0;
-  for (const sched of todaySchedules) {
-    if (sched.shiftCode === "L") continue;
+  for (const sched of windowSchedules) {
+    if (sched.shiftCode === "L" || !sched.user.isActive) continue;
     const win = evaluateShiftWindow(
       sched.date,
       sched.shiftCode,
@@ -88,7 +96,7 @@ export async function GET(req: Request) {
     );
     if (!win.isShiftRunning) continue;
 
-    const att = todayAttByUser.get(sched.userId);
+    const att = windowAttMap.get(`${sched.userId}:${sched.date}:${sched.shiftCode}`);
     if (att && att.checkInAt && !att.checkOutAt) {
       activePersonnel.push({
         userId: sched.userId,
@@ -105,15 +113,24 @@ export async function GET(req: Request) {
     }
   }
 
+  const todayAttendances = windowAttendances.filter((a) => a.date === wib.dateStr);
   const todayH = todayAttendances.filter((a) => a.status === "H").length;
   const todayT = todayAttendances.filter((a) => a.status.includes("T")).length;
   const unreviewedUrgentReports = monthReports.filter(
     (r) => r.level === "penting" && !r.reviewedAt
   ).length;
 
+  // Kelompokkan attendance per user dalam O(M) alih-alih O(N*M)
+  const attByUser = new Map<string, typeof monthAttendances>();
+  for (const a of monthAttendances) {
+    const list = attByUser.get(a.userId);
+    if (list) list.push(a);
+    else attByUser.set(a.userId, [a]);
+  }
+
   // Grafik 1: Distribusi per pegawai bulan terpilih
   const perEmployee = employees.map((emp) => {
-    const rows = monthAttendances.filter((a) => a.userId === emp.id);
+    const rows = attByUser.get(emp.id) ?? [];
     const counts = { H: 0, T: 0, PC: 0, I: 0, S: 0, C: 0, DL: 0, A: 0 };
     for (const r of rows) {
       if (r.status === "T+PC") {
@@ -146,16 +163,26 @@ export async function GET(req: Request) {
   const disciplineIndex =
     totalMonthRecords > 0
       ? Number(
-          (((breakdown.H + breakdown.I + breakdown.S + breakdown.C + breakdown.DL) /
-            totalMonthRecords) *
-            100).toFixed(1)
+          (
+            ((breakdown.H + breakdown.I + breakdown.S + breakdown.C + breakdown.DL) /
+              totalMonthRecords) *
+            100
+          ).toFixed(1)
         )
       : 100;
 
   // Grafik 3: Tren harian
-  const dailyMap = new Map<string, { date: string; hadir: number; terlambat: number; absen: number }>();
+  const dailyMap = new Map<
+    string,
+    { date: string; hadir: number; terlambat: number; absen: number }
+  >();
   for (const a of monthAttendances) {
-    const cur = dailyMap.get(a.date) ?? { date: a.date, hadir: 0, terlambat: 0, absen: 0 };
+    const cur = dailyMap.get(a.date) ?? {
+      date: a.date,
+      hadir: 0,
+      terlambat: 0,
+      absen: 0,
+    };
     if (a.status === "H") cur.hadir++;
     else if (a.status.includes("T")) cur.terlambat++;
     else if (a.status === "A") cur.absen++;
@@ -175,8 +202,14 @@ export async function GET(req: Request) {
     .sort((a, b) => b.count - a.count);
 
   return NextResponse.json({
+    serverTimeMs: now.getTime(),
     month,
     wib,
+    currentUser: {
+      name: user.name,
+      employeeId: user.employeeId,
+      mustChangePassword: user.mustChangePassword,
+    },
     institution,
     kpis: {
       onDutyCount: activePersonnel.length,
@@ -184,7 +217,7 @@ export async function GET(req: Request) {
       todayHadir: todayH,
       todayTerlambat: todayT,
       waitingShift: waitingShiftCount,
-      pendingLeavesCount: pendingLeaves.length,
+      pendingLeavesCount,
       urgentReportsCount: unreviewedUrgentReports,
     },
     activePersonnel,
